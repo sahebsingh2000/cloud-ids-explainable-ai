@@ -1,0 +1,56 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Python build and cache artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Output artifacts and temporary run directories
+artifacts/
+tmp/
+demo_out/
+ci_out/
+lime_explanation_*.html
+lime_explanation_*.png
+
+# Datasets and large data files
+data/
+dataset/
+datasets/
+*.csv
+*.tsv
+*.parquet
+*.feather
+*.orc
+*.arff
+*.h5
+*.hdf5
+*.pcap
+*.pcapng
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Serialized models and exported JSON metrics/models
+*.pkl
+*.pickle
+*.joblib
+*.ubj
+*.model
+*.json
+
+# OS files
+.DS_Store
+Thumbs.db

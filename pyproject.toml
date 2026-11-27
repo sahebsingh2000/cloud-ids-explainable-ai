@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-ids-explainable-ai"
+version = "0.1.0"
+description = "Leak-free Explainable AI (XGBoost + SHAP + LIME) Cloud Intrusion Detection System on CSE-CIC-IDS2018."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Saheb Singh" }]
+keywords = [
+    "xgboost",
+    "shap",
+    "lime",
+    "explainable-ai",
+    "intrusion-detection",
+    "cloud-security",
+    "cic-ids2018",
+]
+dependencies = [
+    "numpy>=1.24,<3.0",
+    "pandas>=2.0",
+    "scikit-learn>=1.3",
+    "imbalanced-learn>=0.11",
+    "xgboost>=2.0",
+    "shap>=0.44",
+    "lime>=0.2.0.1",
+    "matplotlib>=3.7",
+    "seaborn>=0.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+cloud-ids = "cloud_ids.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
