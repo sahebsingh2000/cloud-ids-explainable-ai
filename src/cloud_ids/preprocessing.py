@@ -94,37 +94,50 @@ def clean_and_coerce_dataframe(
     df: pd.DataFrame,
     label_col: str = "Label",
     timestamp_col: str = "Timestamp",
+    inplace: bool = False,
 ) -> pd.DataFrame:
-    """Clean repeated headers, coerce numeric flow columns, and drop inf/NaN rows.
+    """Clean repeated headers, coerce numeric flow columns to float32, and drop inf/NaN rows.
 
     Args:
         df: Raw traffic DataFrame containing flow features and ``label_col``.
         label_col: Name of the target label column.
         timestamp_col: Optional timestamp metadata column name.
+        inplace: When True, reuse ``df`` directly where possible to minimize peak RAM
+            on large (>1M row) CSE-CIC-IDS2018 CSV files.
 
     Returns:
-        Cleaned DataFrame with numeric features and clean string labels.
+        Cleaned DataFrame with float32 numeric features and clean string labels.
     """
-    cleaned = df.copy()
+    cleaned = df if inplace else df.copy()
     cleaned.columns = cleaned.columns.astype(str).str.strip()
 
     if label_col not in cleaned.columns:
         raise ValueError(f"Missing required label column '{label_col}'.")
 
     # CSE-CIC-IDS2018 CSVs occasionally embed repeated header rows mid-file.
-    cleaned = cleaned.dropna(subset=[label_col])
-    cleaned[label_col] = cleaned[label_col].astype(str).str.strip()
-    cleaned = cleaned[cleaned[label_col] != label_col]
-    cleaned = cleaned[cleaned[label_col] != ""]
+    labels = cleaned[label_col]
+    valid_label_mask = labels.notna()
+    labels_str = labels.astype(str).str.strip()
+    valid_label_mask &= (labels_str != label_col) & (labels_str != "")
+    if not valid_label_mask.all():
+        cleaned = cleaned.loc[valid_label_mask].copy()
+        cleaned[label_col] = labels_str.loc[valid_label_mask]
+    else:
+        cleaned[label_col] = labels_str
 
     feature_cols = [col for col in cleaned.columns if col not in {label_col, timestamp_col}]
     if not feature_cols:
         raise ValueError("No numeric feature columns remain after excluding metadata columns.")
 
+    # Coerce column-by-column to float32 to avoid multi-hundred-MB block copies.
     for col in feature_cols:
-        cleaned[col] = pd.to_numeric(cleaned[col], errors="coerce")
+        numeric_col = pd.to_numeric(cleaned[col], errors="coerce").to_numpy(dtype=np.float32)
+        invalid_mask = ~np.isfinite(numeric_col)
+        if invalid_mask.any():
+            numeric_col = numeric_col.copy()
+            numeric_col[invalid_mask] = np.nan
+        cleaned[col] = numeric_col
 
-    cleaned[feature_cols] = cleaned[feature_cols].replace([np.inf, -np.inf], np.nan)
     cleaned = cleaned.dropna(subset=feature_cols)
     cleaned = cleaned.reset_index(drop=True)
 
@@ -137,21 +150,18 @@ def prepare_features_and_labels(
     df: pd.DataFrame,
     label_col: str = "Label",
     drop_cols: Sequence[str] = DEFAULT_DROP_COLUMNS,
+    inplace: bool = False,
 ) -> tuple[pd.DataFrame, pd.Series, LabelEncoder]:
     """Clean data, drop metadata columns into ``X``, and encode target labels.
 
     Feature names must subsequently be indexed via ``X.columns[indices]`` (never
     ``df.columns[indices]``) because dropping ``Timestamp`` shifts column positions.
     """
-    cleaned = clean_and_coerce_dataframe(df, label_col=label_col)
+    cleaned = clean_and_coerce_dataframe(df, label_col=label_col, inplace=inplace)
 
     cols_to_drop = [col for col in drop_cols if col in cleaned.columns]
     if label_col not in cols_to_drop:
         cols_to_drop.append(label_col)
-
-    X = cleaned.drop(columns=cols_to_drop).copy()
-    if X.shape[1] == 0:
-        raise ValueError("Feature matrix X has zero columns after dropping metadata.")
 
     label_encoder = LabelEncoder()
     encoded_y = label_encoder.fit_transform(cleaned[label_col].astype(str))
@@ -159,6 +169,10 @@ def prepare_features_and_labels(
         raise ValueError(
             f"At least 2 distinct label classes are required, found: {list(label_encoder.classes_)}"
         )
+
+    X = cleaned.drop(columns=cols_to_drop)
+    if X.shape[1] == 0:
+        raise ValueError("Feature matrix X has zero columns after dropping metadata.")
 
     y = pd.Series(encoded_y, index=X.index, name=label_col)
     return X, y, label_encoder

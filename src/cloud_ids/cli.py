@@ -117,7 +117,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"[cloud-ids] Loading dataset from {args.data_path}...")
         raw_df = load_csv_dataset(args.data_path)
 
-    X, y, label_encoder = prepare_features_and_labels(raw_df)
+    X, y, label_encoder = prepare_features_and_labels(raw_df, inplace=True)
+    del raw_df
 
     config = PipelineConfig(
         device=args.device,

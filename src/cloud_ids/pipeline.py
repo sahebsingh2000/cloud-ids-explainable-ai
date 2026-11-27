@@ -112,20 +112,30 @@ def build_xgb_classifier(
     max_depth: int = 6,
     learning_rate: float = 0.1,
 ) -> xgb.XGBClassifier:
-    """Build a configured XGBoost multi-class classifier."""
+    """Build a configured XGBoost classifier for binary or multi-class detection."""
     if num_classes < 2:
         raise ValueError(f"Expected at least 2 classes, got {num_classes}.")
+
+    common_params: dict[str, Any] = {
+        "n_estimators": n_estimators,
+        "max_depth": max_depth,
+        "learning_rate": learning_rate,
+        "random_state": random_state,
+        "tree_method": "hist",
+        "device": device,
+    }
+    if num_classes == 2:
+        return xgb.XGBClassifier(
+            objective="binary:logistic",
+            eval_metric="logloss",
+            **common_params,
+        )
 
     return xgb.XGBClassifier(
         objective="multi:softprob",
         eval_metric="mlogloss",
         num_class=num_classes,
-        n_estimators=n_estimators,
-        max_depth=max_depth,
-        learning_rate=learning_rate,
-        random_state=random_state,
-        tree_method="hist",
-        device=device,
+        **common_params,
     )
 
 
@@ -214,17 +224,19 @@ def fit_and_evaluate_split(
     class_names = [str(c) for c in label_encoder.classes_]
     num_classes = len(class_names)
 
-    # 1. Fit RandomUnderSampler strictly on the training split.
+    # 1. Fit RandomUnderSampler strictly on the training split (float32 halves memory).
     undersampler = RandomUnderSampler(random_state=config.random_state)
+    X_train_arr = X_train.to_numpy(dtype=np.float32, copy=False)
     X_train_res, y_train_res = undersampler.fit_resample(
-        X_train.to_numpy(dtype=np.float64),
-        y_train.to_numpy(dtype=np.int64),
+        X_train_arr,
+        y_train.to_numpy(dtype=np.int64, copy=False),
     )
+    del X_train_arr
 
     # 2. Fit StandardScaler strictly on resampled training data; only .transform() X_test.
-    scaler = StandardScaler()
+    scaler = StandardScaler(copy=False)
     X_train_scaled = scaler.fit_transform(X_train_res)
-    X_test_scaled = scaler.transform(X_test.to_numpy(dtype=np.float64))
+    X_test_scaled = scaler.transform(X_test.to_numpy(dtype=np.float32, copy=True))
 
     # 3. Fit feature-selection XGBoost strictly on training data; map via X.columns.
     selector_model = build_xgb_classifier(
@@ -245,8 +257,9 @@ def fit_and_evaluate_split(
     selected_feature_names = list(X_train.columns[selected_indices])
     selected_importances = all_importances[selected_indices]
 
-    X_train_selected = X_train_scaled[:, selected_indices]
-    X_test_selected = X_test_scaled[:, selected_indices]
+    X_train_selected = np.ascontiguousarray(X_train_scaled[:, selected_indices], dtype=np.float32)
+    X_test_selected = np.ascontiguousarray(X_test_scaled[:, selected_indices], dtype=np.float32)
+    del X_train_scaled, X_train_res, X_test_scaled
 
     # 4. Train final XGBoost model strictly on selected training features.
     final_model = build_xgb_classifier(

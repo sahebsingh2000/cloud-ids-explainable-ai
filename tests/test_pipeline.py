@@ -77,13 +77,23 @@ def test_scaler_and_undersampler_fit_strictly_on_train_split(tmp_path: Path) -> 
     y_train_only = y.loc[result_a.train_indices]
     rus = RandomUnderSampler(random_state=7)
     X_train_res_expected, y_train_res_expected = rus.fit_resample(
-        X_train_only.to_numpy(dtype=np.float64),
+        X_train_only.to_numpy(dtype=np.float32),
         y_train_only.to_numpy(dtype=np.int64),
     )
 
     assert int(result_a.scaler.n_samples_seen_) == len(y_train_res_expected)
-    assert np.allclose(result_a.scaler.mean_, X_train_res_expected.mean(axis=0))
-    assert np.allclose(result_a.scaler.scale_, X_train_res_expected.std(axis=0, ddof=0))
+    assert np.allclose(
+        result_a.scaler.mean_,
+        X_train_res_expected.mean(axis=0, dtype=np.float64),
+        rtol=1e-5,
+        atol=1e-5,
+    )
+    assert np.allclose(
+        result_a.scaler.scale_,
+        X_train_res_expected.std(axis=0, ddof=0, dtype=np.float64),
+        rtol=1e-5,
+        atol=1e-5,
+    )
 
     # Adversarial check: corrupt X_test massively; fitted scaler/selector/model must be identical.
     X_test_orig = X.loc[result_a.test_indices]
@@ -261,6 +271,39 @@ def test_end_to_end_synthetic_cli_produces_metrics_and_xai_artifacts(tmp_path: P
         html_content = lime_htmls[0].read_text(encoding="utf-8")
         assert any(feat in html_content for feat in selected_names)
         assert "Timestamp" not in html_content
+
+
+def test_binary_classification_pipeline_and_xai(tmp_path: Path) -> None:
+    """Verify binary datasets (e.g., Benign vs Bot/Infiltration) train and explain cleanly."""
+    df = generate_synthetic_cicflowmeter_data(n_samples=500, random_state=99)
+    df_binary = df[df["Label"].isin(["Benign", "Bot"])].reset_index(drop=True)
+    X, y, encoder = prepare_features_and_labels(df_binary)
+
+    config = PipelineConfig(
+        device="cpu",
+        top_k=8,
+        test_size=0.2,
+        random_state=42,
+        output_dir=tmp_path,
+        n_estimators=30,
+    )
+    result = run_training_pipeline(X=X, y=y, label_encoder=encoder, config=config)
+
+    assert result.y_pred.ndim == 1
+    assert result.metrics["accuracy"] >= 0.90
+    assert result.metrics["classes"] == ["Benign", "Bot"]
+
+    xai = generate_explanations(
+        result=result,
+        output_dir=tmp_path,
+        shap_max_samples=40,
+        lime_num_features=5,
+        random_state=42,
+    )
+    assert xai.shap_bar_plot.is_file()
+    assert set(xai.shap_summary_plots.keys()) == {"Benign", "Bot"}
+    assert set(xai.lime_html_paths.keys()) == {"Benign", "Bot"}
+    assert set(xai.lime_png_paths.keys()) == {"Benign", "Bot"}
 
 
 def test_resolve_device_validation() -> None:

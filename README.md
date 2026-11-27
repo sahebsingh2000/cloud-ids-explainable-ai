@@ -128,6 +128,24 @@ Below are the empirical multi-dataset results reported in **Chapter 4 (Table 1)*
 
 > **Note:** The benchmark metrics above reflect the original submitted thesis experiments prior to the post-dissertation pre-split leakage fix documented below.
 
+### Leak-Free Re-Evaluation Across All 9 CSE-CIC-IDS2018 CSVs
+
+Running this refactored leak-free pipeline (`--device auto`, CUDA on RTX 3060, `float32`, untouched imbalanced 20% holdout test split) across all 9 real CSE-CIC-IDS2018 CSV files highlights the exact impact of removing pre-split undersampling leakage:
+
+| Dataset | Test Samples | Accuracy | Macro F1 | Weighted F1 | Top-3 Train-Selected Features (`X.columns`) |
+|---|---:|---:|---:|---:|---|
+| `Wednesday-14-02-2018` (BruteForce) | 208,951 | 99.995% | 0.9999 | 1.0000 | `Fwd Seg Size Min`, `Init Bwd Win Byts`, `Dst Port` |
+| `Thursday-15-02-2018` (DoS) | 208,110 | 99.991% | 0.9989 | 0.9999 | `Bwd IAT Mean`, `Fwd Seg Size Min`, `Fwd Pkt Len Std` |
+| `Friday-16-02-2018` (DoS) | 209,715 | 100.000% | 1.0000 | 1.0000 | `Bwd Pkts/s`, `Fwd Seg Size Min`, `Dst Port` |
+| `Wednesday-21-02-2018` (DDoS) | 209,715 | 99.964% | 0.9997 | 0.9996 | `Fwd Pkt Len Max`, `Tot Fwd Pkts`, `Flow IAT Min` |
+| `Thursday-22-02-2018` (SQL/Web) | 208,593 | 98.196% | **0.3341** | 0.9906 | `Dst Port`, `Bwd Pkt Len Max`, `Bwd Pkt Len Std` |
+| `Friday-23-02-2018` (SQL/Web) | 208,574 | 91.812% | **0.2531** | 0.9568 | `Bwd Pkts/s`, `Fwd Pkt Len Mean`, `Bwd Pkt Len Std` |
+| `Wednesday-28-02-2018` (Infiltration) | 121,381 | 48.465% | **0.4289** | 0.5672 | `Bwd Pkts/s`, `Flow IAT Max`, `Fwd Seg Size Min` |
+| `Thursday-01-03-2018` (Infiltration) | 65,637 | 75.249% | **0.6716** | 0.7428 | `Fwd Seg Size Min`, `RST Flag Cnt`, `Flow IAT Min` |
+| `Friday-02-03-2018` (Botnet) | 208,905 | 99.997% | 1.0000 | 1.0000 | `Dst Port`, `RST Flag Cnt`, `Init Fwd Win Byts` |
+
+Notice how **Macro F1** on `Thursday-22-02-2018` (`0.3341`) and `Friday-23-02-2018` (`0.2531`) exposes the false-positive collapse hidden by pre-split undersampling: when evaluating on ~208,500 real imbalanced benign flows rather than 10 undersampled benign rows, models trained on 108–168 1:1-undersampled flows generate thousands of benign false alarms for the ultra-rare SQLi/XSS classes.
+
 ---
 
 ## Failure-Mode Analysis
